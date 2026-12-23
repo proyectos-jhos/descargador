@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Descargador</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f2,#131714);--fg:light-dark(#18201b,#e9eee9);--mute:light-dark(#59645c,#9aa69d);--line:light-dark(#c9d0c9,#354039);--field:light-dark(#fff,#1b211d);--act:light-dark(#176443,#7fd6a8);--on:light-dark(#fff,#0d1f16);--bad:light-dark(#a32c1e,#ff9d8d)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:42rem;margin:0 auto;padding:clamp(2rem,9vh,6rem) 1.25rem 3rem}
+h1{font-size:clamp(1.8rem,6vw,2.6rem);line-height:1.1;letter-spacing:-.025em;margin:0 0 1.75rem;text-wrap:balance}
+h2{font-size:1.1rem;margin:2.75rem 0 .25rem}
+label,legend{display:block;font-weight:600;margin-bottom:.4rem;padding:0}
+input[type=url],input[type=password]{width:100%;font:inherit;padding:.8rem .9rem;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+fieldset{border:0;padding:0;margin:1.4rem 0;min-width:0}
+.ops{display:flex;flex-wrap:wrap;gap:.5rem}
+.ops label{font-weight:400;margin:0;cursor:pointer;position:relative}
+.ops input{position:absolute;opacity:0;inset:0}
+.ops span{display:block;padding:.55rem .9rem;border:1px solid var(--line);border-radius:8px;background:var(--field)}
+.ops input:checked+span{background:var(--act);border-color:var(--act);color:var(--on)}
+.ops input:focus-visible+span{outline:3px solid var(--act);outline-offset:2px}
+button{font:inherit;font-weight:600;padding:.8rem 1.5rem;border:0;border-radius:8px;background:var(--act);color:var(--on);cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+button.txt{background:none;color:var(--mute);padding:.5rem 0;font-weight:400;text-decoration:underline}
+#estado{min-height:1.5rem;margin:1rem 0 0;overflow-wrap:anywhere}
+#estado.mal{color:var(--bad)}
+a{color:var(--act)}
+ul{list-style:none;margin:0;padding:0}
+#items li{padding:.9rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+small,.nota{color:var(--mute)}
+small{display:block;font-size:.875rem}
+ol{padding-left:1.25rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Descargar de YouTube</h1>
+
+<form id="acceso" hidden>
+  <p>Para usarla necesitas tu llave de GitHub. Se guarda solo en este navegador.</p>
+  <ol>
+    <li>Crea un <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">token de acceso limitado</a> para el repositorio <strong id="repo"></strong>.</li>
+    <li>Permisos: Actions (lectura y escritura) y Contents (solo lectura).</li>
+  </ol>
+  <label for="llave">Llave</label>
+  <input id="llave" type="password" autocomplete="off" required>
+  <p><button>Entrar</button></p>
+</form>
+
+<form id="pedir" hidden>
+  <label for="url">Link del video</label>
+  <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" required>
+  <fieldset><legend>Video</legend><div class="ops">
+    <label><input type="radio" name="f" value="video-1080" checked><span>1080p</span></label>
+    <label><input type="radio" name="f" value="video-720"><span>720p</span></label>
+    <label><input type="radio" name="f" value="video-480"><span>480p</span></label>
+    <label><input type="radio" name="f" value="video-max"><span>Máxima</span></label>
+  </div></fieldset>
+  <fieldset><legend>Solo audio</legend><div class="ops">
+    <label><input type="radio" name="f" value="audio-mp3"><span>MP3</span></label>
+    <label><input type="radio" name="f" value="audio-m4a"><span>M4A</span></label>
+  </div></fieldset>
+  <button id="ir">Descargar</button>
+</form>
+
+<p id="estado" role="status"></p>
+
+<section id="lista" hidden>
+  <h2>Guardados en GitHub</h2>
+  <p class="nota">Para bajarlos debes tener abierta tu sesión de GitHub.</p>
+  <ul id="items"></ul>
+  <button class="txt" id="salir" type="button">Quitar la llave de este navegador</button>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const REPO = 'descargador-youtube';
+const DUENO = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : 'proyectos';
+const BASE = `/repos/${DUENO}/${REPO}`;
+const CLAVE = 'descargador-llave';
+let llave = localStorage.getItem(CLAVE);
+$('repo').textContent = `${DUENO}/${REPO}`;
+
+const espera = ms => new Promise(r => setTimeout(r, ms));
+function decir(texto, mal = false, enlace) {
+  $('estado').textContent = texto;
+  $('estado').className = mal ? 'mal' : '';
+  if (enlace) $('estado').append(' ', crearEnlace(enlace, 'Ver el detalle en GitHub'));
+}
+function crearEnlace(href, texto) {
+  const a = document.createElement('a');
+  if (!href.startsWith('https://github.com/')) return document.createTextNode(texto);
+  a.href = href; a.textContent = texto; a.target = '_blank'; a.rel = 'noopener';
+  return a;
+}
+async function api(ruta, opciones = {}) {
+  const r = await fetch('https://api.github.com' + BASE + ruta, {
+    ...opciones, cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${llave}`, 'X-GitHub-Api-Version': '2022-11-28' }
+  });
+  if (!r.ok) {
+    const e = new Error({
+      401: 'La llave no es válida o caducó.',
+      403: 'La llave no tiene los permisos necesarios.',
+      404: 'La llave no da acceso al repositorio.'
+    }[r.status] || `GitHub respondió con el error ${r.status}.`);
+    e.status = r.status; throw e;
+  }
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+function vista() {
+  $('acceso').hidden = !!llave;
+  $('pedir').hidden = $('lista').hidden = !llave;
+}
+async function listar() {
+  const rs = (await api('/releases?per_page=30')).filter(r => r.tag_name.startsWith('d-'));
+  $('items').replaceChildren(...rs.flatMap(r => r.assets.map(a => {
+    const li = document.createElement('li'), s = document.createElement('small');
+    s.textContent = `${a.name.split('.').pop().toUpperCase()}, ${(a.size / 1048576).toFixed(1)} MB, ${new Date(a.created_at).toLocaleString('es')}`;
+    li.append(crearEnlace(a.browser_download_url, r.name || a.name), s);
+    return li;
+  })));
+  if (!rs.length) $('items').innerHTML = '<li>Aún no hay descargas.</li>';
+}
+function limpiar(texto) {
+  let u; try { u = new URL(texto.trim()); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (h === 'youtu.be') id = u.pathname.slice(1);
+  else if (h === 'youtube.com') id = u.pathname === '/watch' ? u.searchParams.get('v') : (u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/) || [])[1];
+  return /^[\w-]{11}$/.test(id || '') ? `https://www.youtube.com/watch?v=${id}` : null;
+}
+async function seguir(id) {
+  const limite = Date.now() + 32 * 60000;
+  while (Date.now() < limite) {
+    await espera(5000);
+    const { workflow_runs } = await api('/actions/runs?event=workflow_dispatch&per_page=20');
+    const run = workflow_runs.find(r => r.display_title === `Descarga ${id}`);
+    if (!run || run.status !== 'completed') {
+      decir(run?.status === 'in_progress' ? 'GitHub está descargando el video…' : 'En cola en GitHub…');
+      continue;
+    }
+    if (run.conclusion === 'success') { await listar(); decir('Listo. Es el primero de la lista.'); return; }
+    decir('La descarga falló. Puede que YouTube haya bloqueado al servidor o que el video sea privado.', true, run.html_url);
+    return;
+  }
+  decir('Está tardando demasiado. Revisa la pestaña Actions del repositorio.', true);
+}
+$('acceso').onsubmit = async e => {
+  e.preventDefault();
+  llave = $('llave').value.trim();
+  try { await listar(); localStorage.setItem(CLAVE, llave); $('llave').value = ''; decir(''); }
+  catch (err) { llave = null; decir(err.message, true); }
+  vista();
+};
+$('pedir').onsubmit = async e => {
+  e.preventDefault();
+  const url = limpiar($('url').value);
+  if (!url) return decir('Ese link no es de un video de YouTube.', true);
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
+  $('ir').disabled = true; decir('Enviando a GitHub…');
+  try {
+    await api('/actions/workflows/descargar.yml/dispatches', { method: 'POST',
+      body: JSON.stringify({ ref: 'main', inputs: { url, id, formato: document.querySelector('[name=f]:checked').value } }) });
+    await seguir(id);
+  } catch (err) { decir(err.message, true); }
+  $('ir').disabled = false;
+};
+$('salir').onclick = () => { localStorage.removeItem(CLAVE); llave = null; $('items').replaceChildren(); decir(''); vista(); };
+vista();
+if (llave) listar().catch(err => decir(err.message, true));
+</script>
+</body>
+</html>
