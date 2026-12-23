@@ -144,11 +144,11 @@ async function seguir(id) {
     const { workflow_runs } = await api('/actions/runs?event=workflow_dispatch&per_page=20');
     const run = workflow_runs.find(r => r.display_title === `Descarga ${id}`);
     if (!run || run.status !== 'completed') {
-      decir(run?.status === 'in_progress' ? 'GitHub está descargando el video…' : 'En cola en GitHub…');
+      decir(run?.status === 'in_progress' ? 'Tu PC está descargando el video y lo sube a GitHub…' : 'Esperando a tu PC. Debe estar encendida y con el descargador abierto…');
       continue;
     }
     if (run.conclusion === 'success') { await listar(); decir('Listo. Es el primero de la lista.'); return; }
-    decir('La descarga falló. Puede que YouTube haya bloqueado al servidor o que el video sea privado.', true, run.html_url);
+    decir('La descarga falló. Puede que el video sea privado o tenga restricciones.', true, run.html_url);
     return;
   }
   decir('Está tardando demasiado. Revisa la pestaña Actions del repositorio.', true);
